@@ -1,11 +1,11 @@
-# zcbiz-toolkit — 跨项目通用工具库（Monorepo）
+# zhanying-toolkit — 跨项目通用工具库（Monorepo）
 
 用于集中沉淀 **BMLive**、**Nodework** 及未来其他系统共享的无业务耦合基础能力，避免在多个仓库之间复制和维护两套逻辑。
 
 ## 目录结构
 
 ```text
-zcbiz-toolkit/
+zhanying-toolkit/
 ├── packages/
 │   └── slider-captcha/   # @zcbiz/slider-captcha（滑动拼图验证码：Node 服务端 + 框架无关 DOM + React）
 └── .github/workflows/
@@ -19,11 +19,11 @@ zcbiz-toolkit/
 ## 首次建仓与发布引导（3 步完成）
 
 ### 第 1 步：在 GitHub 创建仓库并推送
-1. 在 GitHub 账号 `deofly` 下新建仓库 **`zcbiz-toolkit`**（私有或公开均可，不要勾选初始化 README）。
+1. 在 GitHub 账号 `deofly` 下新建仓库 **`zhanying-toolkit`**（私有或公开均可，不要勾选初始化 README）。
 2. 在本目录执行：
    ```bash
-   cd /Users/yingzhan/src/zcbiz-toolkit
-   git remote add origin git@github.com:deofly/zcbiz-toolkit.git
+   cd /Users/yingzhan/src/zhanying-toolkit
+   git remote add origin git@github.com:deofly/zhanying-toolkit.git
    git push -u origin main
    ```
 
@@ -36,7 +36,7 @@ zcbiz-toolkit/
      },
      "repository": {
        "type": "git",
-       "url": "https://github.com/deofly/zcbiz-toolkit.git",
+       "url": "https://github.com/deofly/zhanying-toolkit.git",
        "directory": "packages/slider-captcha"
      }
      ```
@@ -63,10 +63,10 @@ zcbiz-toolkit/
 
 ## 本地开发与同步过渡命令
 
-在正式推上远端发布前，如果你修改了 `/Users/yingzhan/src/zcbiz-toolkit/packages/slider-captcha`，可以用以下方式快速验证并同步到下游仓库：
+在正式推上远端发布前，如果你修改了 `/Users/yingzhan/src/zhanying-toolkit/packages/slider-captcha`，可以用以下方式快速验证并同步到下游仓库：
 
 ```bash
-cd /Users/yingzhan/src/zcbiz-toolkit
+cd /Users/yingzhan/src/zhanying-toolkit
 pnpm install
 pnpm build
 ```

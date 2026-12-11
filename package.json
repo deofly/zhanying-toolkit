@@ -1,7 +1,7 @@
 {
-  "name": "zcbiz-toolkit",
+  "name": "zhanying-toolkit",
   "private": true,
-  "description": "Shared cross-project TypeScript/Web utility monorepo for BMLive, Nodework, and future zcbiz services",
+  "description": "Shared cross-project TypeScript/Web utility monorepo for BMLive, Nodework, and future services",
   "packageManager": "pnpm@10.32.0",
   "engines": {
     "node": ">=20"
