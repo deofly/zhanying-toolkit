@@ -33,13 +33,22 @@
     },
     "./styles.css": "./src/styles.css"
   },
+  "typesVersions": {
+    "*": {
+      "protocol": ["dist/protocol.d.ts"],
+      "server": ["dist/server.d.ts"],
+      "dom": ["dist/dom.d.ts"],
+      "react": ["dist/react.d.ts"]
+    }
+  },
   "files": [
     "dist",
     "src/styles.css",
     "README.md"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json && tsc -p tsconfig.esm.json && node -e \"require('node:fs').writeFileSync('dist/esm/package.json', JSON.stringify({type:'module'}) + '\\n')\"",
+    "build": "node scripts/build.mjs",
+    "typecheck": "node scripts/build.mjs --typecheck",
     "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\""
   },
   "peerDependencies": {
@@ -53,5 +62,8 @@
     "sharp": {
       "optional": true
     }
+  },
+  "devDependencies": {
+    "sharp": "^0.34.5"
   }
 }

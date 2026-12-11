@@ -40,7 +40,8 @@
   width: 100%;
 }
 
-[data-theme='dark'] .zcbiz-sc-modal {
+[data-theme='dark'] .zcbiz-sc-modal,
+.dark .zcbiz-sc-modal {
   --sc-bg: var(--control-surface, #18181b);
   --sc-bg-muted: var(--control-surface-muted, #222227);
   --sc-bg-recessed: var(--control-surface-recessed, #111114);
