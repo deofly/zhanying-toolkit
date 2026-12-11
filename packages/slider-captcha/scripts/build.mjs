@@ -17,7 +17,7 @@ function hasModule(name) {
   }
 }
 
-const hasReact = hasModule('react');
+const hasReact = hasModule('react') && hasModule('@types/react/package.json');
 const hasSharp = hasModule('sharp');
 
 const baseFiles = ['src/index.ts', 'src/protocol.ts', 'src/behaviorCheck.ts', 'src/store.ts', 'src/dom.ts'];
