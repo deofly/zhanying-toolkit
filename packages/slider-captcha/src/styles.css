@@ -1,0 +1,323 @@
+/*
+ * @zcbiz/slider-captcha standalone stylesheet.
+ * Automatically inherits host --control-* tokens when present and falls back
+ * cleanly to crisp Light / Dark defaults in any React application.
+ */
+
+.zcbiz-sc-backdrop {
+  align-items: center;
+  animation: zcbiz-sc-fade-in 0.16s ease-out;
+  background: rgba(2, 6, 23, 0.56);
+  backdrop-filter: blur(4px);
+  display: flex;
+  inset: 0;
+  justify-content: center;
+  padding: 16px;
+  position: fixed;
+  z-index: 1200;
+}
+
+.zcbiz-sc-modal {
+  --sc-bg: var(--control-surface, #ffffff);
+  --sc-bg-muted: var(--control-surface-muted, #f4f6fa);
+  --sc-bg-recessed: var(--control-surface-recessed, #eef1f6);
+  --sc-border: var(--control-border-strong, #d9dfe9);
+  --sc-text: var(--control-text, #0f172a);
+  --sc-text-muted: var(--control-text-secondary, #64748b);
+  --sc-accent: var(--control-accent, #2563eb);
+  --sc-success: var(--control-success, #10b981);
+  --sc-danger: var(--control-danger, #ef4444);
+
+  background: var(--sc-bg);
+  border: 1px solid var(--sc-border);
+  border-radius: 14px;
+  box-shadow: 0 24px 60px rgba(2, 6, 23, 0.28), 0 2px 8px rgba(2, 6, 23, 0.12);
+  color: var(--sc-text);
+  display: grid;
+  gap: 12px;
+  max-width: 356px;
+  padding: 16px 18px 18px;
+  width: 100%;
+}
+
+[data-theme='dark'] .zcbiz-sc-modal {
+  --sc-bg: var(--control-surface, #18181b);
+  --sc-bg-muted: var(--control-surface-muted, #222227);
+  --sc-bg-recessed: var(--control-surface-recessed, #111114);
+  --sc-border: var(--control-border-strong, #2e2e36);
+  --sc-text: var(--control-text, #f4f4f5);
+  --sc-text-muted: var(--control-text-secondary, #a1a1aa);
+}
+
+.zcbiz-sc-modal.is-failed {
+  animation: zcbiz-sc-shake 0.36s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+.zcbiz-sc-header {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.zcbiz-sc-title {
+  align-items: center;
+  display: inline-flex;
+  font-size: 14.5px;
+  font-weight: 640;
+  gap: 7px;
+  letter-spacing: -0.01em;
+}
+
+.zcbiz-sc-shield {
+  align-items: center;
+  color: var(--sc-accent);
+  display: inline-flex;
+}
+
+.zcbiz-sc-header-actions {
+  align-items: center;
+  display: inline-flex;
+  gap: 4px;
+}
+
+.zcbiz-sc-icon-btn {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: var(--sc-text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  height: 28px;
+  justify-content: center;
+  padding: 0;
+  transition: background-color 0.15s ease, color 0.15s ease;
+  width: 28px;
+}
+
+.zcbiz-sc-icon-btn:hover:not(:disabled) {
+  background: var(--sc-bg-muted);
+  color: var(--sc-text);
+}
+
+.zcbiz-sc-icon-btn:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.zcbiz-sc-stage {
+  aspect-ratio: 2 / 1;
+  background: var(--sc-bg-recessed);
+  border: 1px solid var(--sc-border);
+  border-radius: 10px;
+  overflow: hidden;
+  position: relative;
+  user-select: none;
+  width: 100%;
+}
+
+.zcbiz-sc-bg {
+  display: block;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  user-select: none;
+  width: 100%;
+}
+
+.zcbiz-sc-piece {
+  filter: drop-shadow(0 3px 8px rgba(2, 6, 23, 0.45));
+  pointer-events: none;
+  position: absolute;
+  user-select: none;
+  will-change: left;
+}
+
+.zcbiz-sc-stage-empty {
+  align-items: center;
+  color: var(--sc-text-muted);
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  gap: 10px;
+  height: 100%;
+  justify-content: center;
+  padding: 16px;
+  text-align: center;
+}
+
+.zcbiz-sc-stage-empty p {
+  margin: 0;
+}
+
+.zcbiz-sc-retry-btn {
+  background: var(--sc-bg);
+  border: 1px solid var(--sc-border);
+  border-radius: 7px;
+  color: var(--sc-text);
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 560;
+  padding: 6px 14px;
+}
+
+.zcbiz-sc-retry-btn:hover {
+  background: var(--sc-bg-muted);
+}
+
+.zcbiz-sc-banner {
+  bottom: 0;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 600;
+  left: 0;
+  padding: 6px 12px;
+  position: absolute;
+  right: 0;
+  text-align: center;
+}
+
+.zcbiz-sc-banner.is-success {
+  background: rgba(16, 185, 129, 0.9);
+}
+
+.zcbiz-sc-banner.is-failed {
+  background: rgba(239, 68, 68, 0.9);
+}
+
+.zcbiz-sc-track {
+  align-items: center;
+  background: var(--sc-bg-recessed);
+  border: 1px solid var(--sc-border);
+  border-radius: 10px;
+  display: flex;
+  height: 44px;
+  justify-content: center;
+  overflow: hidden;
+  position: relative;
+  touch-action: none;
+  user-select: none;
+  width: 100%;
+}
+
+.zcbiz-sc-track-fill {
+  background: rgba(37, 99, 235, 0.16);
+  border-radius: 9px 0 0 9px;
+  bottom: 0;
+  left: 0;
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+}
+
+.zcbiz-sc-track.is-success .zcbiz-sc-track-fill {
+  background: rgba(16, 185, 129, 0.22);
+}
+
+.zcbiz-sc-track.is-failed .zcbiz-sc-track-fill {
+  background: rgba(239, 68, 68, 0.22);
+}
+
+.zcbiz-sc-track-hint {
+  color: var(--sc-text-muted);
+  font-size: 12.5px;
+  font-weight: 520;
+  padding-left: 24px;
+  pointer-events: none;
+  transition: opacity 0.14s ease;
+  user-select: none;
+}
+
+.zcbiz-sc-thumb {
+  align-items: center;
+  background: var(--sc-bg);
+  border: 1px solid var(--sc-border);
+  border-radius: 8px;
+  box-shadow: 0 2px 6px rgba(2, 6, 23, 0.16);
+  color: var(--sc-text);
+  cursor: grab;
+  display: inline-flex;
+  height: 38px;
+  justify-content: center;
+  padding: 0;
+  position: absolute;
+  top: 2px;
+  touch-action: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  width: 44px;
+  will-change: left;
+}
+
+.zcbiz-sc-thumb:hover:not(:disabled) {
+  border-color: var(--sc-accent);
+  color: var(--sc-accent);
+}
+
+.zcbiz-sc-track.is-dragging .zcbiz-sc-thumb {
+  background: var(--sc-accent);
+  border-color: var(--sc-accent);
+  color: #ffffff;
+  cursor: grabbing;
+}
+
+.zcbiz-sc-track.is-success .zcbiz-sc-thumb {
+  background: var(--sc-success);
+  border-color: var(--sc-success);
+  color: #ffffff;
+  cursor: default;
+}
+
+.zcbiz-sc-track.is-failed .zcbiz-sc-thumb {
+  background: var(--sc-danger);
+  border-color: var(--sc-danger);
+  color: #ffffff;
+  cursor: default;
+}
+
+.zcbiz-sc-thumb:disabled {
+  cursor: default;
+}
+
+.zcbiz-sc-spinner {
+  animation: zcbiz-sc-spin 0.7s linear infinite;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  border-top-color: transparent;
+  display: inline-block;
+  height: 15px;
+  width: 15px;
+}
+
+@keyframes zcbiz-sc-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes zcbiz-sc-shake {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-6px);
+  }
+  40% {
+    transform: translateX(6px);
+  }
+  60% {
+    transform: translateX(-4px);
+  }
+  80% {
+    transform: translateX(4px);
+  }
+}
+
+@keyframes zcbiz-sc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
