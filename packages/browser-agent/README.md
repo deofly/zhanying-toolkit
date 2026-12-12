@@ -32,6 +32,12 @@ async function observe(options: AgentOptions, recipe: SignedSiteCollectorRecipe,
 - `executablePath` 可由受信任的宿主显式指定。未指定时探测本机 Chrome/Edge，找不到时可通过 `resolveBundledBrowser` 返回由宿主校验的固定版本 Chrome for Testing。禁止使用真实用户的默认 Profile。打包 Electron 时保留依赖的 `dist/extension` 资源。
 - MV3 扩展只向经过随机凭据和来源校验的本地通道发送页面变化信号。某些标准浏览器不允许自动加载本机扩展，`extensionConnected` 会显示实际状态。此时仍有 CDP 的隔离世界变化探测。需要完整双通道时选择支持扩展的 Chrome for Testing。
 
+## 保留前台页面（0.1.1 起）
+
+使用 `browserAgentCapabilities.preserveCurrentPage` 确认 SDK 已支持此选项。主页面需要持续保留时，向其他采集任务显式传入 `collectOnce(sessionId, key, { preserveCurrentPage: true }, signal)`，持续任务在 `WatcherConfig` 中指定同名字段。带签名入口或时段 URL 的任务将使用同一 Profile 内的独立后台标签，沿用原来的单会话队列和域名、方法限制。后台标签按会话复用，创建失败时直接返回错误。没有固定目的地址的采集器仍读取受管主页面。未传该选项的调用保持原有行为。
+
+任一受管标签出现验证或掉线都会暂停该会话观察并聚焦需要本人处理的标签。验证完成后核对 `getAuthState()`，仅在返回 `logged_in` 时重新开启观察。配方更新会回收旧后台标签，正在等待人工验证的标签保留并重新核验。授权域名变化时关闭整个旧浏览器，须重新建立会话。关闭、销毁、草稿转正均由宿主统一处理，请勿绕过队列创建第二份 Profile。
+
 ## 签发和采集范围
 
 服务端先调用 `validateRecipe(input)`，再对 `Buffer.from(canonicalRecipe(input), 'utf8')` 进行 Ed25519 签名。规范化仅去除对象顶层的 `signature`，递归按对象键排序并保持数组顺序。签名结构为 `{alg:'Ed25519', keyId, sig}`，其中 `sig` 为标准 Base64。类型定义由 `@zhanying/browser-agent/contracts` 导出。

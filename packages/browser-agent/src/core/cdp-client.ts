@@ -7,6 +7,10 @@ export interface PageProtocol {
   call<T = Params>(method: string, params?: Params): Promise<T>
   listen(listener: Listener): () => void
 }
+export interface BackgroundPage extends PageProtocol {
+  closeTab(): Promise<void>
+  detached(): boolean
+}
 type Pending = { resolve: (data: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }
 
 /** Browser-level socket. CDP session ids are internal and never exposed to recipes or MCP. */
@@ -24,6 +28,10 @@ export class CdpClient {
           clearTimeout(entry.timer)
           if (error) entry.reject(new AgentError('CDP_REQUEST_FAILED'))
           else entry.resolve(result)
+        } else if (method === 'Target.detachedFromTarget' && params?.sessionId) {
+          const detached = this.listeners.get(params.sessionId)
+          this.listeners.delete(params.sessionId)
+          for (const fn of detached ?? []) fn('Inspector.detached', {})
         } else if (method && sessionId) {
           for (const fn of this.listeners.get(sessionId) ?? []) fn(method, params ?? {})
         }
@@ -61,11 +69,34 @@ export class CdpClient {
     const { targetInfos } = await this.call<{ targetInfos: Array<{ type: string; url: string; targetId: string }> }>('Target.getTargets')
     const blank = targetInfos.find(target => target.type === 'page' && target.url === 'about:blank')
     const { targetId } = blank ?? await this.call<{ targetId: string }>('Target.createTarget', { url: 'about:blank' })
+    return this.attachTarget(targetId)
+  }
+  async openBackgroundPage(): Promise<BackgroundPage> {
+    // Never attach to an arbitrary tab, even another about:blank. Enable Fetch before navigating.
+    const { targetId } = await this.call<{targetId: string}>('Target.createTarget', {
+      url: 'about:blank', background: true, newWindow: false
+    })
+    if (!targetId) throw new AgentError('BACKGROUND_TAB_UNAVAILABLE')
+    try { return await this.attachTarget(targetId) }
+    catch (error) {
+      await this.call('Target.closeTarget', { targetId }).catch(() => {})
+      throw error
+    }
+  }
+  private async attachTarget(targetId: string): Promise<BackgroundPage> {
     const { sessionId } = await this.call<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true })
+    if (!sessionId || this.listeners.has(sessionId)) throw new AgentError('INVALID_TARGET_SESSION')
     const listeners = new Set<Listener>()
     this.listeners.set(sessionId, listeners)
     return {
       call: <T>(method: string, params?: Params) => this.call<T>(method, params, sessionId),
+      detached: () => !this.listeners.has(sessionId),
+      closeTab: async () => {
+        if (!this.listeners.has(sessionId)) return
+        const closed = await this.call<{success: boolean}>('Target.closeTarget', { targetId })
+        if (!closed.success) throw new AgentError('BACKGROUND_TAB_STILL_OPEN')
+        this.listeners.delete(sessionId)
+      },
       listen: listener => {
         listeners.add(listener)
         return () => listeners.delete(listener)

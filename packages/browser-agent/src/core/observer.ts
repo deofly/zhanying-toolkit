@@ -20,33 +20,61 @@ export class PageObserver {
   private generation = 0
   private denied = false
   private closing = false
+  private navigating = false
+  private probing = false
+  private trusted = false
   constructor(private readonly page: PageProtocol, private readonly recipe: SiteCollectorRecipe,
-    private readonly notify: () => void) {
+    private readonly notify: () => void,
+    private readonly onBlocked?: (page: PageObserver, state: 'captcha_required' | 'unauthenticated') => void) {
     this.network = new PassiveNetwork(page, recipe, () => {
       this.denied = true
+      this.onBlocked?.(this, 'unauthenticated')
       notify()
     })
     this.detach = page.listen((method, params) => {
       this.network.handle(method, params)
-      if (method === 'Runtime.bindingCalled' && params.name === '__zhanyingChanged' && params.payload === 'changed') notify()
+      if (method === 'Runtime.bindingCalled' && params.name === '__zhanyingChanged' && params.payload === 'changed') {
+        void this.probe()
+        notify()
+      }
       const mainFrame = method === 'Page.frameNavigated' && !(params.frame as { parentId?: string } | undefined)?.parentId
       if (mainFrame || method === 'Page.navigatedWithinDocument' || method === 'Inspector.detached') {
         this.generation++
         if (method === 'Page.navigatedWithinDocument') this.network.clear()
+        if (method === 'Inspector.detached') this.onBlocked?.(this, 'unauthenticated')
+        else void this.probe()
         notify()
       }
       if (method === 'Page.loadEventFired' || method === 'Page.domContentEventFired' || method === 'Page.javascriptDialogOpening') notify()
     })
   }
+  /** A safety probe may interrupt a queued/settling observation, but never navigates or collects fields. */
+  private async probe() {
+    if (!this.onBlocked || !this.trusted || this.probing || this.navigating || this.closing) return
+    const generation = this.generation
+    this.probing = true
+    try {
+      const data = await readPage(this.page, this.recipe.allowedDomains, { auth: this.recipe.authDetection })
+        .catch(() => undefined)
+      if (generation !== this.generation || this.navigating || this.closing || !this.trusted) return
+      if (data && !data.probe.ready) return
+      const state = data ? this.classify(data) : 'unauthenticated'
+      if (state === 'captcha_required' || state === 'unauthenticated') {
+        this.trusted = false
+        this.onBlocked(this, state)
+      }
+    } finally { this.probing = false }
+  }
   async init() {
     await this.network.init()
     this.removeSignal = await installChangeSignal(this.page, this.recipe.allowedDomains)
   }
-  async stop() {
+  async stop(detached = false) {
     this.closing = true
     this.generation++
     this.detach()
     this.previous.clear()
+    if (detached) { this.network.clear(); return }
     await this.removeSignal?.()
     await this.network.manual()
   }
@@ -61,6 +89,7 @@ export class PageObserver {
       data = await readPage(this.page, this.recipe.allowedDomains, { auth: this.recipe.authDetection })
     } catch { /* Any unreadable or detached page fails closed. */ }
     const state = data ? this.classify(data) : 'unauthenticated'
+    this.trusted = state === 'logged_in'
     if (state !== 'logged_in') {
       this.previous.clear()
       // No automated actions until the person has finished signing in.
@@ -69,12 +98,20 @@ export class PageObserver {
     return { state, url: data?.probe.url }
   }
   async navigate(url: string, signal: AbortSignal) {
+    this.navigating = true
+    this.trusted = false
+    try { await this.openUrl(url, signal) } finally { this.navigating = false }
+  }
+  private async openUrl(url: string, signal: AbortSignal) {
     assertNavigation(url, this.recipe.allowedDomains)
     signal.throwIfAborted()
     await this.network.arm()
     signal.throwIfAborted()
     const { errorText, loaderId } = await this.page.call<{ errorText?: string; loaderId?: string }>('Page.navigate', { url })
-    if (errorText) return
+    if (errorText) {
+      this.network.clear()
+      throw new AgentError('NAVIGATION_FAILED')
+    }
     const deadline = performance.now() + 15_000
     while (performance.now() < deadline) {
       signal.throwIfAborted()
@@ -114,7 +151,7 @@ export class PageObserver {
   }
   async networkCaptureSample() { await this.authorized(); return this.network.sample() }
   async collect(sessionId: string, key: string, params: CollectionParams, signal: AbortSignal,
-    emit: (e: AgentEvent) => void): Promise<NormalizedCollectionResult> {
+    emit: (e: AgentEvent) => void, newTarget = false): Promise<NormalizedCollectionResult> {
     const { collectors, observation, authDetection, readOnlySandboxScript } = this.recipe
     if (!Object.hasOwn(collectors, key)) throw new AgentError('COLLECTOR_MISSING')
     const c = collectors[key]
@@ -123,10 +160,14 @@ export class PageObserver {
     const panel = period && c.readOnlyFilterNav?.[period]
     if (period && period !== 'realtime' && !periodUrl && !panel) throw new AgentError('PERIOD_UNSUPPORTED')
     if (params.wantFrame && c.strategy !== 'network_and_dom_and_video') throw new AgentError('FRAME_DENIED')
-    const before = await this.authorized()
-    signal.throwIfAborted()
     const url = periodUrl ?? c.entryUrl
-    if (url && (url !== before || c.refreshOnCollect)) await this.navigate(url, signal)
+    if (newTarget && !url) throw new AgentError('SIGNED_DESTINATION_REQUIRED')
+    const before = newTarget ? undefined : await this.authorized()
+    signal.throwIfAborted()
+    if (url && (url !== before || c.refreshOnCollect)) {
+      await this.navigate(url, signal)
+      await this.authorized()
+    }
     if (c.settleMs) await delay(c.settleMs, undefined, { signal })
     await this.authorized()
     signal.throwIfAborted()

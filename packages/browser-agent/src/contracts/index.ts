@@ -111,7 +111,12 @@ export interface AgentOptions {
   resolveBundledBrowser?: () => Promise<string | undefined>
   onEvent?: (event: AgentEvent) => void
 }
-export interface CollectionParams { period?: Period; wantFrame?: boolean }
+export interface CollectionParams {
+  period?: Period
+  wantFrame?: boolean
+  /** Keep the current page intact. A collector with a signed destination uses a guarded background tab. */
+  preserveCurrentPage?: boolean
+}
 export interface WatcherConfig extends CollectionParams { collectorKey: string; intervalMs: number }
 export type WatcherEvent =
   | { type: 'snapshot'; result: NormalizedCollectionResult }

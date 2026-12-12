@@ -149,6 +149,7 @@ export class ProfileManager {
       const page = await cdp.attachPage()
       return {
         page,
+        openBackgroundPage: () => cdp!.openBackgroundPage(),
         online: () => !!cdp?.alive && child.exitCode === null && child.signalCode === null,
         extensionConnected: bridge.connected,
         markAuthenticated: async (cached: boolean) => {

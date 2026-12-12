@@ -96,3 +96,85 @@ test('native Chrome: only fixture URLs, separate profiles, passive JSON, DOM, bl
   assert.equal((await second.observer.check()).state,'logged_in')
   t.diagnostic('MV3 loopback connected: '+second.runtime.extensionConnected())
 })
+
+test('native Chrome SDK keeps the main tab and interrupts both tabs on a verification page', { timeout: 60_000 }, async t => {
+  const root = await mkdtemp(join(__dirname,'.real-'))
+  const executable = await findBrowser({executablePath:process.env.BROWSER_AGENT_EXECUTABLE})
+  assert(executable)
+  const {createBrowserAgent} = require('../dist')
+  const pages=[], blocked=[], signals=[], focused=[]
+  let challenge=false
+  const launch=ProfileManager.prototype.launch
+  function offline(page,role) {
+    pages.push(page)
+    const pending = new Map()
+    return {
+      ...page,
+      listen(fn) {
+        return page.listen((method,params)=>{
+          if(method==='Fetch.requestPaused')pending.set(params.requestId,params.request)
+          fn(method,params)
+        })
+      },
+      call(method,params){
+        if(method==='Page.bringToFront')focused.push(role)
+        if(method==='Fetch.failRequest')blocked.push([role,pending.get(params.requestId)?.method])
+        if(method!=='Fetch.continueRequest')return page.call(method,params)
+        const request=pending.get(params.requestId)
+        const pathname=new URL(request.url).pathname
+        let payload=''
+        if(pathname==='/overview' || pathname==='/overview/report'){
+          payload='<!doctype html><body><p id="location">'+pathname+'</p>'+
+            '<video style="display:block;background:#ff8000;width:320px;height:180px"></video>'+
+            (challenge && role==='report'?'<b id="test-captcha">Confirm identity</b>':'')+
+            '<script>fetch("/rejected",{method:"POST"}).catch(()=>{})</script></body>'
+        }
+        return page.call('Fetch.fulfillRequest',{
+          requestId:params.requestId,responseCode:200,
+          responseHeaders:[{name:'Content-Type',value:'text/html; charset=utf-8'}],
+          body:Buffer.from(payload).toString('base64')
+        })
+      }
+    }
+  }
+  // Apply the local request adapter before the first navigation on either target.
+  t.mock.method(ProfileManager.prototype,'launch',async function(...args){
+    const runtime=await launch.apply(this,args)
+    return {
+      ...runtime,page:offline(runtime.page,'main'),
+      openBackgroundPage:async()=>offline(await runtime.openBackgroundPage(),'report')
+    }
+  })
+  const agent=createBrowserAgent({dataRoot:root,publicKeys,executablePath:executable,minIntervalMs:1,onEvent:e=>signals.push(e)})
+  t.after(async()=>{await agent.dispose();await rm(root,{recursive:true,force:true})})
+  const data=recipe()
+  data.collectors.overview.domFallback.selectors={location:'#location'}
+  data.collectors.live=structuredClone(data.collectors.overview)
+  delete data.collectors.live.entryUrl
+  data.collectors.report={...data.collectors.overview,entryUrl:dashboard+'/report',refreshOnCollect:true,settleMs:150}
+  await agent.loadSignedRecipe(signed(data))
+  const initial=await agent.ensureSession('verify',{platform:'site',openUrl:dashboard})
+  assert.equal(initial.authState,'logged_in')
+  const first=await agent.collectOnce('verify','live',{wantFrame:true})
+  const report=await agent.collectOnce('verify','report',{preserveCurrentPage:true})
+  const second=await agent.collectOnce('verify','live',{wantFrame:true})
+  assert.equal(first.fields.location,'/overview')
+  assert.equal(report.fields.location,'/overview/report')
+  assert.equal(second.fields.location,'/overview')
+  assert.equal(second.frameChanged,false)
+  assert.equal(pages.length,2)
+  assert.deepEqual(focused,[])
+  assert(blocked.some(([role,method])=>role==='report'&&method==='POST'))
+  assert(blocked.some(([role,method])=>role==='main'&&method==='POST'))
+  assert.equal((await pages[0].call('Page.getFrameTree')).frameTree.frame.url,dashboard)
+  assert.equal((await pages[0].call('Runtime.evaluate',{expression:'document.visibilityState'})).result.value,'visible')
+  challenge=true
+  await assert.rejects(agent.collectOnce('verify','report',{preserveCurrentPage:true}),/captcha_required/)
+  assert.equal(await agent.getAuthState('verify'),'captcha_required')
+  assert(focused.includes('report'))
+  assert(!focused.includes('main'))
+  assert(signals.some(e=>e.type==='session.captcha_required'))
+  await assert.rejects(agent.collectOnce('verify','live',{wantFrame:true}),/captcha_required/)
+  assert.equal((await pages[0].call('Page.getFrameTree')).frameTree.frame.url,dashboard)
+  t.diagnostic('Two independent targets, one browser profile, blocked POST on both, background challenge focused')
+})

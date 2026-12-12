@@ -6,11 +6,13 @@ import {
 import { checkSessionId, findBrowser, ProfileManager, type BrowserRuntime } from '../core/profile-manager'
 import { compareVersions, canonicalRecipe, periods, verifyRecipe } from '../core/recipe-engine'
 import { TabQueue } from '../core/tab-queue'
+import type { BackgroundPage } from '../core/cdp-client'
 import { PageObserver } from '../core/observer'
 import { assertNavigation } from '../core/read-only-enforcer'
 export * from '../contracts'
 export { canonicalRecipe, validateRecipe, verifyRecipe } from '../core/recipe-engine'
 
+export const browserAgentCapabilities = Object.freeze({ preserveCurrentPage: true } as const)
 export const agentVersion: string = require('../../package.json').version
 function errorCode(error: unknown) {
   return error instanceof AgentError ? error.code : 'OBSERVER_UNAVAILABLE'
@@ -22,6 +24,10 @@ class Session {
   private readonly queue: TabQueue
   private readonly watchers = new Set<WatcherHandle & { pause(code: string): void }>()
   private observer?: PageObserver
+  private background?: { page: BackgroundPage; observer: PageObserver }
+  private attention?: PageObserver
+  private inspecting?: AbortController
+  private transition: Promise<void> = Promise.resolve()
   private runtime?: BrowserRuntime
   private checking = false
   private active = true
@@ -41,19 +47,30 @@ class Session {
   private notify = () => {
     if (this.checking || !this.active) return
     this.checking = true
-    void this.check().catch(() => {}).finally(() => { this.checking = false })
+    void this.check(false).catch(() => {}).finally(() => { this.checking = false })
   }
-  private async update(state: BrowserAuthState) {
+  private blocked = (page: PageObserver, state: 'captcha_required' | 'unauthenticated') => {
+    if (!this.active || (page !== this.observer && page !== this.background?.observer)) return
+    this.inspecting?.abort(new AgentError(state))
+    void this.update(state, page).catch(() => {})
+  }
+  private update(state: BrowserAuthState, page?: PageObserver) {
+    this.transition = this.transition.catch(() => {}).then(() => this.applyState(state, page))
+    return this.transition
+  }
+  private async applyState(state: BrowserAuthState, page?: PageObserver) {
     const extensionConnected = !!this.runtime?.extensionConnected()
-    if (!this.active || (this.auth === state && this.extensionConnected === extensionConnected)) return
-    const changed = this.auth !== state
+    const attention = state === 'logged_in' ? undefined : page
+    if (!this.active || (this.auth === state && this.attention === attention && this.extensionConnected === extensionConnected)) return
+    const changed = this.auth !== state || this.attention !== attention
+    this.attention = attention
     this.extensionConnected = extensionConnected
     this.auth = state
     if (state !== 'logged_in') {
       for (const watcher of this.watchers) watcher.pause(state)
     }
     if (changed && (state === 'unauthenticated' || state === 'captcha_required')) {
-      await this.observer?.focus().catch(() => {})
+      await (this.attention ?? this.observer)?.focus().catch(() => {})
     }
     if (this.runtime?.online()) await this.runtime.markAuthenticated(state === 'logged_in')
     this.emit({
@@ -67,15 +84,65 @@ class Session {
       extensionConnected: !!this.runtime?.extensionConnected() }
   }
   private async refresh() {
+    await this.transition.catch(() => {})
     let state: BrowserAuthState
+    let blocked: PageObserver | undefined
     if (this.runtime?.online() && this.observer) {
-      state = await this.observer.check().then(s => s.state).catch(() => 'unauthenticated' as const)
+      const pages = [this.observer]
+      if (this.background) pages.push(this.background.observer)
+      const statuses = await Promise.all(pages.map(async page => ({
+        page, state: await page.check().then(s => s.state).catch(() => 'unauthenticated' as const)
+      })))
+      const denied = statuses.find(s => s.state === 'captcha_required') ?? statuses.find(s => s.state !== 'logged_in')
+      state = denied?.state ?? 'logged_in'
+      blocked = denied?.page
     } else if (!await findBrowser(this.options)) state = 'browser_missing'
     else state = (await this.profiles.owner(this.id))?.cached ? 'offline_cached' : 'unauthenticated'
-    await this.update(state)
+    await this.update(state, blocked)
     return state
   }
-  check() { return this.run(() => this.refresh()) }
+  check(explicit = true) {
+    return this.run(async () => {
+      if (this.background?.page.detached()) {
+        if (!explicit) {
+          await this.update('unauthenticated', this.background.observer)
+          return 'unauthenticated' as const
+        }
+        await this.closeBackground()
+      }
+      return this.refresh()
+    })
+  }
+  private async closeBackground() {
+    const previous = this.background
+    if (!previous) return
+    this.background = undefined
+    try { await previous.page.closeTab() }
+    catch (error) {
+      // A target that is still alive must retain its interceptor until browser shutdown.
+      this.background = previous
+      throw error
+    }
+    if (this.attention === previous.observer) this.attention = undefined
+    await previous.observer.stop(true)
+  }
+  private async backgroundTab(signal: AbortSignal) {
+    if (!this.runtime?.online()) throw new AgentError('SESSION_OFFLINE')
+    if (this.background) return { observer: this.background.observer, fresh: false }
+    signal.throwIfAborted()
+    const page = await this.runtime.openBackgroundPage()
+    const observer = new PageObserver(page, this.recipe, this.notify, this.blocked)
+    this.background = { page, observer }
+    try {
+      signal.throwIfAborted()
+      await observer.init()
+      signal.throwIfAborted()
+      return { observer, fresh: true }
+    } catch (error) {
+      await this.closeBackground()
+      throw error
+    }
+  }
   ensure(url?: string) {
     return this.run(async signal => {
       if (url) {
@@ -93,9 +160,13 @@ class Session {
         }
         signal.throwIfAborted()
         this.runtime = await this.profiles.launch(this.id, this.recipe.platform, this.recipe.allowedDomains, path, this.notify, signal)
-        this.observer = new PageObserver(this.runtime.page, this.recipe, this.notify)
+        this.observer = new PageObserver(this.runtime.page, this.recipe, this.notify, this.blocked)
         try { await this.observer.init() }
         catch (error) { await this.cleanup(); throw error }
+      }
+      if (this.attention && this.attention === this.background?.observer) {
+        await this.attention.focus().catch(() => {})
+        return this.snapshot(await this.refresh())
       }
       if (url && this.auth !== 'captcha_required') await this.observer!.navigate(url, signal)
       return this.snapshot(await this.refresh())
@@ -103,7 +174,7 @@ class Session {
   }
   focus() {
     if (!this.runtime?.online() || !this.observer) return Promise.reject(new AgentError('SESSION_OFFLINE'))
-    return this.observer.focus()
+    return (this.attention ?? this.observer).focus()
   }
   async replace(next: SignedSiteCollectorRecipe) {
     this.scope.abort(new AgentError('RECIPE_CHANGED'))
@@ -117,8 +188,16 @@ class Session {
         await this.refresh()
         return
       }
+      if (this.background && this.attention === this.background.observer && !this.background.page.detached()) {
+        // Updating a recipe must not discard a pending human verification.
+        const { page } = this.background
+        await this.background.observer.stop()
+        const observer = new PageObserver(page, next, this.notify, this.blocked)
+        this.background = { page, observer }
+        await observer.init()
+      } else await this.closeBackground()
       await this.observer?.stop()
-      this.observer = new PageObserver(this.runtime.page, next, this.notify)
+      this.observer = new PageObserver(this.runtime.page, next, this.notify, this.blocked)
       await this.observer.init()
       await this.refresh()
     })
@@ -132,22 +211,49 @@ class Session {
       const auth = await this.refresh()
       if (auth !== 'logged_in') throw new AgentError(auth)
       signal.throwIfAborted()
-      try { return await action(this.observer, signal) }
-      catch (error) {
+      const interrupt = this.inspecting = new AbortController()
+      const operation = AbortSignal.any([signal, interrupt.signal])
+      try {
+        const result = await action(this.observer, operation)
+        operation.throwIfAborted()
+        // A second tab can lose its grant while the selected collector is settling.
+        const final = await this.refresh()
+        operation.throwIfAborted()
+        if (final !== 'logged_in') throw new AgentError(final)
+        return result
+      } catch (error) {
         if (!signal.aborted) await this.refresh()
         throw error
-      }
+      } finally { this.inspecting = undefined }
     }, parent)
   }
   collect(key: string, params: CollectionParams, signal?: AbortSignal) {
-    const { period, wantFrame } = params
-    if ((period !== undefined && !periods.includes(period)) || (wantFrame !== undefined && typeof wantFrame !== 'boolean')) {
+    const { period, wantFrame, preserveCurrentPage } = params
+    if ((period !== undefined && !periods.includes(period)) || (wantFrame !== undefined && typeof wantFrame !== 'boolean') ||
+      (preserveCurrentPage !== undefined && typeof preserveCurrentPage !== 'boolean')) {
       return Promise.reject(new AgentError('INVALID_PARAMETERS'))
     }
-    return this.inspect((observer, scope) => observer.collect(this.id, key, { period, wantFrame }, scope, this.emit), signal)
+    return this.inspect(async (primary, scope) => {
+      if (!Object.hasOwn(this.recipe.collectors, key)) throw new AgentError('COLLECTOR_MISSING')
+      const collector = this.recipe.collectors[key]
+      const destination = (period && collector.periodUrls?.[period]) ?? collector.entryUrl
+      if (!preserveCurrentPage || !destination) return primary.collect(this.id, key, { period, wantFrame }, scope, this.emit)
+      if (period && period !== 'realtime' && !collector.periodUrls?.[period] && !collector.readOnlyFilterNav?.[period]) {
+        throw new AgentError('PERIOD_UNSUPPORTED')
+      }
+      if (wantFrame && collector.strategy !== 'network_and_dom_and_video') throw new AgentError('FRAME_DENIED')
+      const { observer, fresh } = await this.backgroundTab(scope)
+      try {
+        return await observer.collect(this.id, key, { period, wantFrame }, scope, this.emit, fresh)
+      } catch (error) {
+        // An aborted blank target must not poison the next attempt. A challenge stays open for its owner.
+        if (fresh && scope.aborted && !this.inspecting?.signal.aborted) await this.closeBackground()
+        throw error
+      }
+    }, signal)
   }
   watch(config: WatcherConfig, callback: (event: WatcherEvent) => void) {
-    const { intervalMs, collectorKey, period, wantFrame } = config
+    const { intervalMs, collectorKey, period, wantFrame, preserveCurrentPage } = config
     validInterval(intervalMs)
     if (!Object.hasOwn(this.recipe.collectors, collectorKey)) throw new AgentError('COLLECTOR_MISSING')
     let timer: NodeJS.Timeout | undefined
@@ -167,7 +273,7 @@ class Session {
     const tick = async () => {
       let event: WatcherEvent
       try {
-        const result = await this.collect(collectorKey, { period, wantFrame }, controller.signal)
+        const result = await this.collect(collectorKey, { period, wantFrame, preserveCurrentPage }, controller.signal)
         event = { type: 'snapshot', result }
       } catch (error) {
         event = { type: this.auth === 'logged_in' ? 'error' : 'paused', code: errorCode(error) }
@@ -181,8 +287,12 @@ class Session {
     return handle
   }
   private async cleanup() {
+    await this.transition.catch(() => {})
+    await this.closeBackground().catch(() => {})
+    this.attention = undefined
     await this.observer?.stop().catch(() => {})
     await this.runtime?.close()
+    this.background = undefined
     this.runtime = undefined
     this.observer = undefined
     this.auth = undefined
