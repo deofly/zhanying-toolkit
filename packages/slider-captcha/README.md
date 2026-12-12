@@ -1,16 +1,16 @@
-# `@zcbiz/slider-captcha`
+# `@zhanying/slider-captcha`
 
 Zero-coupling, self-hosted slider jigsaw CAPTCHA toolkit designed for reuse across BMLive, Nodework, and future web services.
 
 ## Architecture & Reuse
 
 - **Zero business coupling**: No BMLive-specific imports, schemas, or UI library dependencies.
-- **Dual entry points**:
-  - `@zcbiz/slider-captcha/server` — Procedural 2× Retina jigsaw puzzle generator (`sharp`), behavioral trajectory validation, single-use challenge & verification token issuance, per-network rate limiting, and a pluggable `SliderCaptchaStore` interface (`MemorySliderCaptchaStore` built in; swap in Redis/PostgreSQL for multi-instance deployments).
-  - `@zcbiz/slider-captcha/dom` — Framework-agnostic Vanilla DOM modal (`openSliderCaptchaModal`) for Vue 3 (Nodework), Electron, Svelte, or plain HTML with zero framework dependencies.
-  - `@zcbiz/slider-captcha/react` — Accessible, dark/light-aware triggered modal (`SliderCaptchaModal` + `useSliderCaptchaModal`) supporting desktop mouse and mobile touch via Pointer Events.
-  - `@zcbiz/slider-captcha/protocol` — Pure TypeScript wire types for custom frontends or future standalone microservice wrappers.
-  - `@zcbiz/slider-captcha/styles.css` — Self-contained scoped stylesheet that automatically adapts to `--control-*` theme tokens or falls back cleanly.
+- **Multi-framework entry points**:
+  - `@zhanying/slider-captcha/server` — Procedural 2× Retina jigsaw puzzle generator (`sharp`), behavioral trajectory validation, single-use challenge & verification token issuance, per-network rate limiting, and a pluggable `SliderCaptchaStore` interface (`MemorySliderCaptchaStore` built in; swap in Redis/PostgreSQL for multi-instance deployments).
+  - `@zhanying/slider-captcha/dom` — Framework-agnostic Vanilla DOM modal (`openSliderCaptchaModal`) for Vue 3 (Nodework), Electron, Svelte, or plain HTML with zero framework dependencies.
+  - `@zhanying/slider-captcha/react` — Accessible, dark/light-aware triggered modal (`SliderCaptchaModal` + `useSliderCaptchaModal`) supporting desktop mouse and mobile touch via Pointer Events.
+  - `@zhanying/slider-captcha/protocol` — Pure TypeScript wire types for custom frontends or future standalone microservice wrappers.
+  - `@zhanying/slider-captcha/styles.css` — Self-contained scoped stylesheet that automatically adapts to `--control-*` theme tokens or falls back cleanly.
 
 ## Server Integration (Node.js)
 
@@ -18,7 +18,7 @@ Zero-coupling, self-hosted slider jigsaw CAPTCHA toolkit designed for reuse acro
 import {
   createSliderCaptchaService,
   SliderCaptchaRateLimitError
-} from '@zcbiz/slider-captcha/server';
+} from '@zhanying/slider-captcha/server';
 
 const captcha = createSliderCaptchaService({
   secret: process.env.CAPTCHA_SECRET!,
@@ -41,8 +41,8 @@ if (!check.ok) {
 ## Frontend Integration (React)
 
 ```tsx
-import { SliderCaptchaModal, useSliderCaptchaModal } from '@zcbiz/slider-captcha/react';
-import '@zcbiz/slider-captcha/styles.css';
+import { SliderCaptchaModal, useSliderCaptchaModal } from '@zhanying/slider-captcha/react';
+import '@zhanying/slider-captcha/styles.css';
 
 const captcha = useSliderCaptchaModal({
   fetchChallenge: purpose => postJson('/api/public/captcha/challenge', { purpose }),
@@ -63,7 +63,7 @@ return (
 );
 ```
 
-## Extracting for Nodework / Future Projects
+## Distribution & Reuse
 
-1. **Direct package sharing**: Move `packages/slider-captcha` into a standalone Git repository (or publish to GitHub Packages / private npm registry) and install `@zcbiz/slider-captcha` in both BMLive and Nodework.
+1. **GitHub Release tarball**: Install `@zhanying/slider-captcha` directly from `https://github.com/deofly/zhanying-toolkit/releases/download/slider-captcha-v0.1.0/zhanying-slider-captcha-0.1.0.tgz` in BMLive, Nodework, or any Node.js project (no registry auth required).
 2. **Future standalone microservice (cross-language)**: Mount `issueChallenge`, `verifyChallenge`, and `consumeToken` behind a thin HTTP server with `appId`/`appSecret` authentication — all protocol types and store abstractions remain unchanged.

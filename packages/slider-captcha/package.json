@@ -1,8 +1,13 @@
 {
-  "name": "@zcbiz/slider-captcha",
+  "name": "@zhanying/slider-captcha",
   "version": "0.1.0",
-  "private": true,
-  "description": "Reusable zero-coupling slider jigsaw CAPTCHA engine (Node server + React modal UI) for BMLive, Nodework, and future web apps",
+  "description": "Reusable zero-coupling slider jigsaw CAPTCHA engine (Node server + Vanilla DOM + React modal UI)",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/deofly/zhanying-toolkit.git",
+    "directory": "packages/slider-captcha"
+  },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
@@ -64,6 +69,8 @@
     }
   },
   "devDependencies": {
+    "@types/react": "^18.2.0",
+    "react": "^18.2.0",
     "sharp": "^0.34.5"
   }
 }

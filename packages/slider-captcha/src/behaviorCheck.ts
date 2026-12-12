@@ -1,4 +1,4 @@
-import type { SliderCaptchaTrailPoint } from './protocol';
+import type { SliderCaptchaTrailPoint } from './protocol.js';
 
 export interface BehaviorValidationOptions {
   /** Allowed pixel tolerance around the target x coordinate. Default: 5. */

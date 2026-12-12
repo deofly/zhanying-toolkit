@@ -3,7 +3,7 @@ import type {
   SliderCaptchaTrailPoint,
   SliderCaptchaVerifyRequest,
   SliderCaptchaVerifyResponse
-} from './protocol';
+} from './protocol.js';
 
 export interface OpenSliderCaptchaModalOptions {
   purpose: string;

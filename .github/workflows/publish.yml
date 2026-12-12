@@ -1,4 +1,4 @@
-name: Publish Package
+name: Release Package
 
 on:
   push:
@@ -10,13 +10,16 @@ on:
         description: 'Package directory under packages/ (e.g. slider-captcha)'
         required: true
         default: 'slider-captcha'
+      tag_name:
+        description: 'Release tag name (e.g. slider-captcha-v0.1.0)'
+        required: true
+        default: 'slider-captcha-v0.1.0'
 
 permissions:
-  contents: read
-  packages: write
+  contents: write
 
 jobs:
-  publish:
+  release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -26,24 +29,46 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          registry-url: 'https://npm.pkg.github.com'
-          scope: '@deofly'
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - name: Resolve target package
-        id: target
+      - name: Pack and verify release tarball
+        id: pack
         shell: bash
         run: |
+          set -euo pipefail
           if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            echo "dir=${{ github.event.inputs.package_dir }}" >> "$GITHUB_OUTPUT"
+            pkg="${{ github.event.inputs.package_dir }}"
+            tag="${{ github.event.inputs.tag_name }}"
           else
             tag="${GITHUB_REF_NAME}"
             pkg="${tag%-v*}"
-            echo "dir=$pkg" >> "$GITHUB_OUTPUT"
           fi
-      - name: Publish to GitHub Packages
-        working-directory: packages/${{ steps.target.outputs.dir }}
-        run: pnpm publish --no-git-checks --access restricted
+          version="$(node -p "require('./packages/${pkg}/package.json').version")"
+          asset="zhanying-${pkg}-${version}.tgz"
+          mkdir -p release-assets
+          pnpm --dir "packages/${pkg}" pack --pack-destination "$(pwd)/release-assets"
+          packed="$(ls release-assets/*.tgz | head -n 1)"
+          if [[ "$packed" != "release-assets/${asset}" ]]; then
+            mv "$packed" "release-assets/${asset}"
+          fi
+          tar -tzf "release-assets/${asset}" | sort
+          test -n "$(tar -tzf "release-assets/${asset}" | grep 'package/dist/server.js')"
+          test -n "$(tar -tzf "release-assets/${asset}" | grep 'package/dist/dom.js')"
+          test -n "$(tar -tzf "release-assets/${asset}" | grep 'package/dist/react.js')"
+          test -n "$(tar -tzf "release-assets/${asset}" | grep 'package/src/styles.css')"
+          echo "pkg=${pkg}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "asset=${asset}" >> "$GITHUB_OUTPUT"
+      - name: Create or update GitHub Release
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${{ steps.pack.outputs.tag }}"
+          asset="release-assets/${{ steps.pack.outputs.asset }}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$asset" --clobber
+          else
+            gh release create "$tag" "$asset" --title "$tag" --generate-notes
+          fi

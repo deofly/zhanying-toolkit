@@ -1,5 +1,5 @@
 /**
- * Framework-agnostic wire protocol shared by @zcbiz/slider-captcha server and clients.
+ * Framework-agnostic wire protocol shared by @zhanying/slider-captcha server and clients.
  * Keeping the protocol pure TypeScript with zero runtime dependencies allows any
  * frontend (React, Vue, Vanilla) or backend (Node, Go, Python) to interoperate.
  */

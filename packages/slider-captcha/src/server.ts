@@ -3,25 +3,25 @@ import type {
   SliderCaptchaChallenge,
   SliderCaptchaTokenConsumeResult,
   SliderCaptchaVerifyResult
-} from './protocol';
+} from './protocol.js';
 import {
   validateSliderBehavior,
   type BehaviorValidationOptions
-} from './behaviorCheck';
+} from './behaviorCheck.js';
 import {
   renderSliderPuzzle,
   type PuzzleRenderOptions
-} from './puzzleRenderer';
+} from './puzzleRenderer.js';
 import {
   createMemorySliderCaptchaStore,
   type SliderCaptchaStore
-} from './store';
+} from './store.js';
 
-export * from './protocol';
-export * from './store';
-export * from './behaviorCheck';
-export { buildJigsawPath, pickRandomJigsawTabs, renderSliderPuzzle } from './puzzleRenderer';
-export type { JigsawTabs, PuzzleRenderOptions, RenderedSliderPuzzle } from './puzzleRenderer';
+export * from './protocol.js';
+export * from './store.js';
+export * from './behaviorCheck.js';
+export { buildJigsawPath, pickRandomJigsawTabs, renderSliderPuzzle } from './puzzleRenderer.js';
+export type { JigsawTabs, PuzzleRenderOptions, RenderedSliderPuzzle } from './puzzleRenderer.js';
 
 const DEFAULT_CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const DEFAULT_TOKEN_TTL_MS = 2 * 60 * 1000;

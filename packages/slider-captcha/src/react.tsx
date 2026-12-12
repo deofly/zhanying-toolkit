@@ -5,7 +5,7 @@ import type {
   SliderCaptchaTrailPoint,
   SliderCaptchaVerifyRequest,
   SliderCaptchaVerifyResponse
-} from './protocol';
+} from './protocol.js';
 
 export interface SliderCaptchaModalProps {
   open: boolean;
