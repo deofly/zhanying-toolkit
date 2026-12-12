@@ -1,0 +1,6 @@
+export { TabQueue } from './tab-queue'
+export { checkSessionId, findBrowser } from './profile-manager'
+export { classifyAuth, allowedUrl, assertNavigation, mayContinueRequest } from './read-only-enforcer'
+export { validateRecipe, canonicalRecipe, verifyRecipe } from './recipe-engine'
+export { chooseRegion, hashFrame, compareFrames } from './vision-capture'
+export { destroyProfile } from './profile-manager'

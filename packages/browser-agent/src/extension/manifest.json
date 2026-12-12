@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Zhanying Read-only Observer",
+  "version": "0.1.0",
+  "description": "Signals page changes on the signed recipe’s approved hosts.",
+  "permissions": ["webRequest"],
+  "host_permissions": [],
+  "action": {"default_title": "Read-only observer"},
+  "background": {"service_worker": "background.js"},
+  "content_scripts": []
+}

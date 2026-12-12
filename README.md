@@ -7,6 +7,7 @@
 ```text
 zhanying-toolkit/
 ├── packages/
+│   ├── browser-agent/    # @zhanying/browser-agent（隔离浏览器、验签配方、SDK 与 MCP）
 │   └── slider-captcha/   # @zhanying/slider-captcha（滑动拼图验证码：Node 服务端 + 框架无关 DOM + React）
 └── .github/workflows/
     └── publish.yml       # 打 tag 自动编译并发布 .tgz 到 GitHub Releases
@@ -36,3 +37,8 @@ zhanying-toolkit/
 ```
 
 升级版本时只需修改版本号 URL 并执行 `npm install` / `pnpm install`，锁文件会自动固定 SHA-512 校验值。
+
+
+## 浏览器只读观察插件
+
+见 [browser-agent 接入说明](packages/browser-agent/README.md)。该包通过 `browser-agent-v<version>` 标签独立发布。CI 分别校验两个包的文件清单。浏览器包本地可运行 `pnpm --filter @zhanying/browser-agent smoke:chrome`，该命令会启动临时隔离窗口，仅用本地页面样本验证采集与拦截。

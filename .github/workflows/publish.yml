@@ -28,23 +28,34 @@ jobs:
           version: 10.32.0
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
       - run: pnpm build
+      - run: pnpm test
       - name: Pack and verify release tarball
         id: pack
+        env:
+          MANUAL_PKG: ${{ github.event.inputs.package_dir }}
+          MANUAL_TAG: ${{ github.event.inputs.tag_name }}
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            pkg="${{ github.event.inputs.package_dir }}"
-            tag="${{ github.event.inputs.tag_name }}"
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            pkg="$MANUAL_PKG"
+            tag="$MANUAL_TAG"
           else
             tag="${GITHUB_REF_NAME}"
             pkg="${tag%-v*}"
           fi
+          case "$pkg" in
+            slider-captcha) required=(dist/server.js dist/dom.js dist/react.js src/styles.css) ;;
+            browser-agent) required=(dist/index.js dist/index.mjs dist/index.d.ts dist/sdk/index.js dist/mcp/index.js dist/extension/manifest.json dist/extension/background.js dist/extension/content-observer.js) ;;
+            *) echo "Unknown package"; exit 1 ;;
+          esac
           version="$(node -p "require('./packages/${pkg}/package.json').version")"
+          [[ "$tag" == "${pkg}-v${version}" ]] || { echo "Tag must match package and version"; exit 1; }
           asset="zhanying-${pkg}-${version}.tgz"
           mkdir -p release-assets
           pnpm --dir "packages/${pkg}" pack --pack-destination "$(pwd)/release-assets"
@@ -53,10 +64,10 @@ jobs:
             mv "$packed" "release-assets/${asset}"
           fi
           tar -tzf "release-assets/${asset}" | sort
-          test -n "$(tar -tzf "release-assets/${asset}" | grep 'package/dist/server.js')"
-          test -n "$(tar -tzf "release-assets/${asset}" | grep 'package/dist/dom.js')"
-          test -n "$(tar -tzf "release-assets/${asset}" | grep 'package/dist/react.js')"
-          test -n "$(tar -tzf "release-assets/${asset}" | grep 'package/src/styles.css')"
+          contents="$(tar -tzf "release-assets/${asset}")"
+          for entry in "${required[@]}"; do
+            grep -Fx "package/$entry" <<< "$contents"
+          done
           echo "pkg=${pkg}" >> "$GITHUB_OUTPUT"
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
           echo "asset=${asset}" >> "$GITHUB_OUTPUT"
