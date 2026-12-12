@@ -47,6 +47,12 @@ export interface AuthProbe {
   errorPage: boolean
   httpStatus?: number
 }
+// Require a complete login prompt or a standalone login label, not an incidental mention in help text.
+function loginPrompt(text: string) {
+  if (/(?:登录(?:状态)?(?:已)?(?:失效|过期)|会话(?:已)?过期)[，,。！!：:\s]*(?:请)?(?:重新)?(?:扫码|扫描二维码)?登录/u.test(text)) return true
+  return text.split(/[\r\n]/).some(line =>
+    /^(?:请(?:使用\S+?)?(?:重新)?(?:扫码|扫描二维码|使用短信)?登录|扫码登录|手机号登录|短信登录|二维码登录|重新登录)[。！!：:]*$/u.test(line.trim()))
+}
 export function classifyAuth(probe: AuthProbe, auth: AuthDetection, domains: readonly string[]): BrowserAuthState {
   if (!allowedUrl(probe.url, domains) || probe.errorPage || (probe.httpStatus !== undefined && probe.httpStatus >= 400)
       || /(?:^|\s)(?:net::)?ERR_[A-Z_]+\b/.test(probe.text)) return 'unauthenticated'
@@ -55,6 +61,7 @@ export function classifyAuth(probe: AuthProbe, auth: AuthDetection, domains: rea
   // Never accept an authenticated URL embedded in a login redirect's query or fragment.
   const url = new URL(probe.url)
   const identity = url.origin + url.pathname
-  if (probe.login || auth.loginUrlPatterns.some(p => patternMatch(p, identity))) return 'unauthenticated'
+  if (probe.login || auth.loginUrlPatterns.some(p => patternMatch(p, identity)) || loginPrompt(probe.text)
+    || (auth.loginTextRegex && patternMatch(auth.loginTextRegex, probe.text))) return 'unauthenticated'
   return auth.authenticatedUrlPatterns.some(p => patternMatch(p, identity)) ? 'logged_in' : 'unauthenticated'
 }

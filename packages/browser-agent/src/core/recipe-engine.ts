@@ -108,6 +108,7 @@ export function validateRecipe(input: unknown): SiteCollectorRecipe {
   list(auth.loginUrlPatterns, pattern)
   list(auth.authenticatedUrlPatterns, pattern)
   ensure(auth.authenticatedUrlPatterns.length && !auth.authenticatedUrlPatterns.some(p => RE2JS.compile(p).matcher('').find()))
+  if (auth.loginTextRegex !== undefined) pattern(auth.loginTextRegex)
   if (auth.captchaTextRegex !== undefined) pattern(auth.captchaTextRegex)
   if (auth.captchaSelectors !== undefined) list(auth.captchaSelectors, nonempty)
   if (auth.loginSelectors !== undefined) list(auth.loginSelectors, nonempty)

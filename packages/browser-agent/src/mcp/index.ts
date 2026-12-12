@@ -17,7 +17,10 @@ const tools = Object.entries(toolDescriptions).map(([name, description]) => {
     name, description, annotations: { readOnlyHint: true, destructiveHint: false },
     inputSchema: {
       type: 'object', additionalProperties: false, required: collect ? ['collectorKey'] : [],
-      properties: collect ? { collectorKey: { type: 'string' }, period: { type: 'string', enum: periods } } : {}
+      properties: collect ? {
+        collectorKey: { type: 'string' }, period: { type: 'string', enum: periods },
+        preserveCurrentPage: { type: 'boolean', description: 'Use a separate guarded tab for a signed destination.' }
+      } : {}
     }
   }
 })
@@ -25,10 +28,13 @@ type Message = { jsonrpc: '2.0'; method: string; id?: number | string; params?: 
 export interface McpScope {
   /** Bind a single authorized session. Never let a model choose or enumerate sessions. */
   sessionId: string
+  /** Optional host constraint. A tool invocation cannot override true. */
+  preserveCurrentPage?: boolean
   authorize: (sessionId: string, toolName: string) => boolean | Promise<boolean>
 }
 export function createMcpHandler(agent: BrowserAgentPlugin, scope: McpScope) {
   const sessionId = scope.sessionId
+  const protect = scope.preserveCurrentPage === true
   const pending = new Map<number | string, AbortController>()
   async function request(message: Message) {
     const { id, method, params } = message
@@ -52,6 +58,7 @@ export function createMcpHandler(agent: BrowserAgentPlugin, scope: McpScope) {
     const args = (params?.arguments ?? {}) as Record<string, unknown>
     if (!tool || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).some(k => !Object.hasOwn(tool.inputSchema.properties, k)) ||
       tool.inputSchema.required.some(k => typeof args[k] !== 'string') ||
+      (args.preserveCurrentPage !== undefined && typeof args.preserveCurrentPage !== 'boolean') ||
       (args.period !== undefined && !periods.some(period => period === args.period)) || pending.has(id)) {
       return error(-32602, 'Invalid parameters')
     }
@@ -72,6 +79,7 @@ export function createMcpHandler(agent: BrowserAgentPlugin, scope: McpScope) {
         default: {
           const { frameBase64, ...result } = await agent.collectOnce(sessionId, String(args.collectorKey), {
             period: args.period as typeof periods[number] | undefined,
+            preserveCurrentPage: protect || args.preserveCurrentPage === true,
             wantFrame: tool.name === 'browser_capture_video_roi'
           }, op.signal)
           value = result

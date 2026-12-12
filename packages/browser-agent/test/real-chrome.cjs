@@ -102,7 +102,7 @@ test('native Chrome SDK keeps the main tab and interrupts both tabs on a verific
   const executable = await findBrowser({executablePath:process.env.BROWSER_AGENT_EXECUTABLE})
   assert(executable)
   const {createBrowserAgent} = require('../dist')
-  const pages=[], blocked=[], signals=[], focused=[]
+  const pages=[], blocked=[], signals=[], focused=[], guards=[], statuses=[]
   let challenge=false
   const launch=ProfileManager.prototype.launch
   function offline(page,role) {
@@ -113,10 +113,12 @@ test('native Chrome SDK keeps the main tab and interrupts both tabs on a verific
       listen(fn) {
         return page.listen((method,params)=>{
           if(method==='Fetch.requestPaused')pending.set(params.requestId,params.request)
+          if(method==='Network.responseReceived'&&params.response.status===401)statuses.push(new URL(params.response.url).pathname)
           fn(method,params)
         })
       },
       call(method,params){
+        if(method==='Fetch.disable'||method==='Fetch.enable')guards.push(method)
         if(method==='Page.bringToFront')focused.push(role)
         if(method==='Fetch.failRequest')blocked.push([role,pending.get(params.requestId)?.method])
         if(method!=='Fetch.continueRequest')return page.call(method,params)
@@ -129,8 +131,11 @@ test('native Chrome SDK keeps the main tab and interrupts both tabs on a verific
             (challenge && role==='report'?'<b id="test-captcha">Confirm identity</b>':'')+
             '<script>fetch("/rejected",{method:"POST"}).catch(()=>{})</script></body>'
         }
+        if(pathname==='/overview/sign-in')payload='<body>登录已失效，请扫码登录<canvas></canvas></body>'
+        if(pathname==='/overview/expired')payload='<body><script>fetch("/api/overview/denied")</script></body>'
+        if(pathname==='/overview/other')payload='<body><script>fetch("/metrics/denied")</script></body>'
         return page.call('Fetch.fulfillRequest',{
-          requestId:params.requestId,responseCode:200,
+          requestId:params.requestId,responseCode:pathname.endsWith('/denied')?401:200,
           responseHeaders:[{name:'Content-Type',value:'text/html; charset=utf-8'}],
           body:Buffer.from(payload).toString('base64')
         })
@@ -152,9 +157,25 @@ test('native Chrome SDK keeps the main tab and interrupts both tabs on a verific
   data.collectors.live=structuredClone(data.collectors.overview)
   delete data.collectors.live.entryUrl
   data.collectors.report={...data.collectors.overview,entryUrl:dashboard+'/report',refreshOnCollect:true,settleMs:150}
+  for(const suffix of ['sign-in','expired','other']){
+    data.collectors[suffix]={...data.collectors.overview,entryUrl:dashboard+'/'+suffix}
+  }
   await agent.loadSignedRecipe(signed(data))
   const initial=await agent.ensureSession('verify',{platform:'site',openUrl:dashboard})
   assert.equal(initial.authState,'logged_in')
+  const duringUpdate=guards.length
+  await agent.loadSignedRecipe(signed({...data,version:'1.0.1'}))
+  assert.deepEqual(guards.slice(duringUpdate),[],'hot swap must leave request interception in place')
+  for(const [suffix,expected] of [['other','logged_in'],['expired','unauthenticated'],['sign-in','unauthenticated']]){
+    await agent.ensureSession('verify',{platform:'site',openUrl:dashboard+'/'+suffix})
+    await wait(150)
+    assert.equal(await agent.getAuthState('verify'),expected)
+  }
+  assert.deepEqual(statuses,['/metrics/denied','/api/overview/denied'])
+  assert(signals.some(s=>s.type==='session.auth_required'))
+  await agent.ensureSession('verify',{platform:'site',openUrl:dashboard})
+  assert.equal(await agent.getAuthState('verify'),'logged_in')
+  focused.length=0
   const first=await agent.collectOnce('verify','live',{wantFrame:true})
   const report=await agent.collectOnce('verify','report',{preserveCurrentPage:true})
   const second=await agent.collectOnce('verify','live',{wantFrame:true})

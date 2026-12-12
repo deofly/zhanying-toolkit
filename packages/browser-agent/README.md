@@ -38,6 +38,14 @@ async function observe(options: AgentOptions, recipe: SignedSiteCollectorRecipe,
 
 任一受管标签出现验证或掉线都会暂停该会话观察并聚焦需要本人处理的标签。验证完成后核对 `getAuthState()`，仅在返回 `logged_in` 时重新开启观察。配方更新会回收旧后台标签，正在等待人工验证的标签保留并重新核验。授权域名变化时关闭整个旧浏览器，须重新建立会话。关闭、销毁、草稿转正均由宿主统一处理，请勿绕过队列创建第二份 Profile。
 
+## 登录恢复与热更新（0.1.2 起）
+
+- 宿主可提供 `resolveCachedBrowser(): Promise<string | undefined>`，仅读取并校验本机已有的托管浏览器。先查本机安装，再查缓存，只有显式建立会话时才可能调用 `resolveBundledBrowser` 下载。状态查询不触发安装。
+- 已签名的业务 GET 路径在当前主文档收到 HTTP 401 时，暂停该会话观察。无关资源、子框架或未获准域名的响应不触发该判断。用户完成登录后核对页面和授权状态。同一端点重新成功或完整导航后会重新判定登录。未启用观察期间不读取响应正文。
+- SDK 识别明确的扫码登录提示和登录失效文案。站点特有文案可在 `authDetection.loginTextRegex` 增加 RE2 表达式。请对登录页、帮助文本和已登录工作页分别验证。
+- 允许域名集合不变时，切换已验签的新版配方会直接替换只读提取规则，保留请求拦截器并清除旧投影。更改域名集合需要重开会话。
+- 页面结构检查汇总已获授权的主标签和后台标签字段名，不返回地址、请求头或值。授权开始前已完成的响应不会补读。若样本为空，先核对登录，再在受管页面手动刷新或运行已获准的同步操作。
+
 ## 签发和采集范围
 
 服务端先调用 `validateRecipe(input)`，再对 `Buffer.from(canonicalRecipe(input), 'utf8')` 进行 Ed25519 签名。规范化仅去除对象顶层的 `signature`，递归按对象键排序并保持数组顺序。签名结构为 `{alg:'Ed25519', keyId, sig}`，其中 `sig` 为标准 Base64。类型定义由 `@zhanying/browser-agent/contracts` 导出。
@@ -51,7 +59,7 @@ async function observe(options: AgentOptions, recipe: SignedSiteCollectorRecipe,
 
 ## MCP
 
-从 `@zhanying/browser-agent/mcp` 引入 `serveMcp(agent, { sessionId, authorize })` 可为已建立的会话提供标准输入输出 JSON-RPC 通道。宿主必须在授权函数中复核会话和工具权限，传输层在调用前和返回结果前分别核验。可用工具为 `browser_session_status`、`browser_collect_structured`、`browser_capture_video_roi`、`browser_accessibility_snapshot`、`browser_network_capture_sample`。调试工具仅输出角色层级和脱敏字段结构。调用返回句柄的 `close()` 关闭通道。
+从 `@zhanying/browser-agent/mcp` 引入 `serveMcp(agent, { sessionId, authorize })` 可为已建立的会话提供标准输入输出 JSON-RPC 通道。宿主必须在授权函数中复核会话和工具权限，传输层在调用前和返回结果前分别核验。可用工具为 `browser_session_status`、`browser_collect_structured`、`browser_capture_video_roi`、`browser_accessibility_snapshot`、`browser_network_capture_sample`。调试工具仅输出角色层级和脱敏字段结构。从 0.1.2 起，两种采集工具都支持布尔参数 `preserveCurrentPage`。宿主可在 `serveMcp` 或 `createMcpHandler` 的作用域设置 `preserveCurrentPage: true`，防止工具参数关闭主页面保护。调用返回句柄的 `close()` 关闭通道。
 
 ## 验证与发包
 

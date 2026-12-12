@@ -143,3 +143,25 @@ test('protected watchers honor suspension, and closing a queued session prevents
   assert((await results).every(r=>r.status==='rejected'))
   assert.match(await f.audit(),/Target.closeTarget  browser background-1/)
 })
+
+test('same-domain policy changes retain Fetch protection and clear projections; MCP reads can preserve the main tab', opts, async t => {
+  const {createMcpHandler}=require('../dist/mcp')
+  const f=await fixture(t)
+  assert((await f.plugin.networkCaptureSample(f.id)).length)
+  const before=(await f.audit()).length
+  const next=config('1.0.1')
+  next.collectors.report.networkMatchers[0].jsonMappings={updatedOrders:'$.data.orders'}
+  await f.plugin.loadSignedRecipe(signed(next))
+  assert.deepEqual(await f.plugin.networkCaptureSample(f.id),[])
+  const api=createMcpHandler(f.plugin,{sessionId:f.id,authorize:()=>true})
+  const reply=await api.request({jsonrpc:'2.0',id:1,method:'tools/call',params:{
+    name:'browser_collect_structured',arguments:{collectorKey:'report',preserveCurrentPage:true}
+  }})
+  assert.equal(JSON.parse(reply.result.content[0].text).fields.updatedOrders,8)
+  assert.equal((await f.collect('live')).fields.location,'/overview')
+  const samples=await f.plugin.networkCaptureSample(f.id)
+  assert(samples.some(s=>s.keys.includes('data.orders')))
+  assert(!JSON.stringify(samples).match(/https:|untrusted|password|token|redacted/))
+  assert(!((await f.audit()).slice(before).includes('Fetch.disable  active')))
+  api.close()
+})

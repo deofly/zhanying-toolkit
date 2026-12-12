@@ -1,14 +1,15 @@
 import { type SiteCollectorRecipe, type Fields } from '../contracts'
 import { type PageProtocol, type Params } from './cdp-client'
 import { projectNetwork, summarizeKeys } from './extraction'
-import { allowedUrl, mayContinueRequest } from './read-only-enforcer'
+import { allowedUrl, mayContinueRequest, patternMatch } from './read-only-enforcer'
 
 type DataProjection = { fields: Fields; danmaku: string[] }
 const maxBody = 2 * 1024 * 1024
 
 /** Consume responses in the current main frame. Raw bodies, cookies, headers and URL queries are never retained. */
 export class PassiveNetwork {
-  private readonly requests = new Map<string, string>()
+  private readonly requests = new Map<string, { path: string; observing: boolean }>()
+  private expiredEndpoint?: string
   private readonly responses = new Map<string, string>()
   private readonly sockets = new Map<string, string>()
   private readonly projected = new Map<string, DataProjection>()
@@ -20,8 +21,22 @@ export class PassiveNetwork {
   private armed = false
   private listening = false
   httpStatus?: number
-  constructor(private readonly page: PageProtocol, private readonly recipe: SiteCollectorRecipe,
-    private readonly failClosed: () => void) {}
+  constructor(private readonly page: PageProtocol, private recipe: SiteCollectorRecipe,
+    private readonly failClosed: () => void, private readonly authChanged: (expired: boolean) => void) {}
+
+  get authorizationExpired() { return this.expiredEndpoint !== undefined }
+
+  /** Never disable Fetch or detach its listener during a same-domain policy replacement. */
+  replaceRecipe(next: SiteCollectorRecipe) {
+    this.clear(true)
+    this.recipe = next
+  }
+
+  private matchesBusinessRequest(path: string) {
+    return Object.values(this.recipe.collectors).some(collector =>
+      collector.networkMatchers?.some(m => m.method === 'GET' && patternMatch(m.urlPattern, path)) ||
+      (collector.danmakuNetworkPattern && patternMatch(collector.danmakuNetworkPattern, path)))
+  }
 
   async init() {
     await this.page.call('Page.enable')
@@ -45,12 +60,12 @@ export class PassiveNetwork {
       this.armed = false
     }
   }
-  clear() {
+  clear(keepSockets = false) {
     this.generation++
     this.projected.clear()
     this.requests.clear()
     this.responses.clear()
-    this.sockets.clear()
+    if (!keepSockets) this.sockets.clear()
     this.samples.length = 0
   }
   async take(key: string) {
@@ -93,18 +108,34 @@ export class PassiveNetwork {
       if (params.type === 'Document') {
         this.loaderId = String(params.loaderId)
         this.httpStatus = undefined
+        this.expiredEndpoint = undefined
         this.clear()
       }
       this.requests.delete(id)
-      if (this.listening && (params.type === 'XHR' || params.type === 'Fetch') && mayContinueRequest(request, domains)) {
-        this.requests.set(id, new URL(request.url).pathname)
+      if ((params.type === 'XHR' || params.type === 'Fetch') && mayContinueRequest(request, domains)) {
+        // In manual mode track status metadata only. Do not read a body originating during login.
+        this.requests.set(id, { path: new URL(request.url).pathname, observing: this.listening })
       }
     } else if (method === 'Network.responseReceived') {
       if (params.frameId !== this.frameId || (this.loaderId && this.loaderId !== params.loaderId)) return
       const { status, url } = params.response as { status: number; url: string }
       if (params.type === 'Document') this.httpStatus = status
-      if (this.requests.has(id) && status >= 200 && status < 300 && allowedUrl(url, domains)) {
-        this.responses.set(id, new URL(url).pathname)
+      const request = this.requests.get(id)
+      if (!request || !allowedUrl(url, domains)) return
+      const target = new URL(url)
+      if (target.pathname !== request.path) return
+      const endpoint = target.origin + target.pathname
+      if (status === 401 && this.matchesBusinessRequest(request.path)) {
+        this.expiredEndpoint = endpoint
+        this.listening = false
+        this.clear()
+        this.authChanged(true)
+      } else if (status >= 200 && status < 300) {
+        if (this.expiredEndpoint === endpoint && this.matchesBusinessRequest(request.path)) {
+          this.expiredEndpoint = undefined
+          this.authChanged(false)
+        }
+        if (request.observing && this.listening) this.responses.set(id, request.path)
       }
     } else if (method === 'Network.loadingFinished' || method === 'Network.loadingFailed') {
       const path = this.responses.get(id)

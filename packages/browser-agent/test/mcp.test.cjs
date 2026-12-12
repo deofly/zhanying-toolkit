@@ -54,3 +54,17 @@ test('MCP discards output on revoked scope and canceled calls',async()=>{
   assert(!JSON.stringify(cancelled).includes('late'))
   other.close()
 })
+
+test('MCP host can require a protected background page and invalid preserve flags are rejected', async () => {
+  const calls=[]
+  const api=createMcpHandler({ async collectOnce(_id,_key,params){calls.push(params);return {fields:{}}} },
+    {sessionId:'session',preserveCurrentPage:true,authorize:()=>true})
+  const args={collectorKey:'report',preserveCurrentPage:false}
+  await api.request(call(1,'browser_collect_structured',args))
+  await api.request(call(2,'browser_capture_video_roi',args))
+  assert.deepEqual(calls.map(p=>p.preserveCurrentPage),[true,true])
+  const bad=await api.request(call(3,'browser_collect_structured',{...args,preserveCurrentPage:'true'}))
+  assert.equal(bad.error.code,-32602)
+  assert.equal(calls.length,2)
+  api.close()
+})

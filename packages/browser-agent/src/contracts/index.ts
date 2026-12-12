@@ -11,6 +11,8 @@ export interface AuthDetection {
   loginUrlPatterns: string[]
   authenticatedUrlPatterns: string[]
   loginSelectors?: string[]
+  /** Additional signed, site-specific login messages (RE2 syntax). */
+  loginTextRegex?: string
   captchaSelectors?: string[]
   captchaTextRegex?: string
 }
@@ -107,6 +109,8 @@ export interface AgentOptions {
   publicKeys: Readonly<Record<string, string>>
   minIntervalMs: number
   executablePath?: string
+  /** Verify an already installed managed executable. Must not download or launch a browser. */
+  resolveCachedBrowser?: () => Promise<string | undefined>
   /** Host-managed, pinned Chrome for Testing executable. */
   resolveBundledBrowser?: () => Promise<string | undefined>
   onEvent?: (event: AgentEvent) => void

@@ -23,12 +23,18 @@ export class PageObserver {
   private navigating = false
   private probing = false
   private trusted = false
-  constructor(private readonly page: PageProtocol, private readonly recipe: SiteCollectorRecipe,
+  constructor(private readonly page: PageProtocol, private recipe: SiteCollectorRecipe,
     private readonly notify: () => void,
     private readonly onBlocked?: (page: PageObserver, state: 'captcha_required' | 'unauthenticated') => void) {
     this.network = new PassiveNetwork(page, recipe, () => {
       this.denied = true
       this.onBlocked?.(this, 'unauthenticated')
+      notify()
+    }, expired => {
+      if (expired) {
+        this.trusted = false
+        this.onBlocked?.(this, 'unauthenticated')
+      }
       notify()
     })
     this.detach = page.listen((method, params) => {
@@ -69,6 +75,13 @@ export class PageObserver {
     await this.network.init()
     this.removeSignal = await installChangeSignal(this.page, this.recipe.allowedDomains)
   }
+  replaceRecipe(next: SiteCollectorRecipe) {
+    // Only called from the session queue with the same set of trusted origins and a verified recipe.
+    this.generation++
+    this.previous.clear()
+    this.network.replaceRecipe(next)
+    this.recipe = next
+  }
   async stop(detached = false) {
     this.closing = true
     this.generation++
@@ -81,7 +94,8 @@ export class PageObserver {
   async focus() { await this.page.call('Page.bringToFront') }
   private classify(data: DocumentData): BrowserAuthState {
     if (!data.probe.ready || this.denied || this.closing) return 'unauthenticated'
-    return classifyAuth({ ...data.probe, httpStatus: this.network.httpStatus }, this.recipe.authDetection, this.recipe.allowedDomains)
+    const state = classifyAuth({ ...data.probe, httpStatus: this.network.httpStatus }, this.recipe.authDetection, this.recipe.allowedDomains)
+    return state === 'logged_in' && this.network.authorizationExpired ? 'unauthenticated' : state
   }
   async check() {
     let data: DocumentData | undefined

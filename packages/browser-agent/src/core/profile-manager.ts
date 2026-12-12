@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
-import { access, lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { access, lstat, stat as fileStat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { AgentError, type AgentOptions } from '../contracts'
@@ -29,10 +29,12 @@ function candidates() {
 }
 async function executable(path: string | undefined) {
   if (!path || !isAbsolute(path)) return false
-  try { await access(path, constants.X_OK); return true } catch { return false }
+  try { await access(path, constants.X_OK); return (await fileStat(path)).isFile() } catch { return false }
 }
-export async function findBrowser(options: Pick<AgentOptions, 'executablePath' | 'resolveBundledBrowser'>, allowInstall = false) {
+export async function findBrowser(options: Pick<AgentOptions, 'executablePath' | 'resolveBundledBrowser' | 'resolveCachedBrowser'>, allowInstall = false) {
   for (const path of options.executablePath ? [options.executablePath] : candidates()) if (await executable(path)) return path
+  const cached = await options.resolveCachedBrowser?.()
+  if (await executable(cached)) return cached
   if (allowInstall) {
     const path = await options.resolveBundledBrowser?.()
     if (await executable(path)) return path

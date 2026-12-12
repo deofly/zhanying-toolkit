@@ -183,22 +183,17 @@ class Session {
     this.recipe = next
     await this.run(async () => {
       if (!this.runtime?.online()) return
-      if (prior.allowedDomains.join() !== next.allowedDomains.join()) {
+      if ([...prior.allowedDomains].sort().join() !== [...next.allowedDomains].sort().join()) {
         await this.cleanup()
         await this.refresh()
         return
       }
       if (this.background && this.attention === this.background.observer && !this.background.page.detached()) {
         // Updating a recipe must not discard a pending human verification.
-        const { page } = this.background
-        await this.background.observer.stop()
-        const observer = new PageObserver(page, next, this.notify, this.blocked)
-        this.background = { page, observer }
-        await observer.init()
+        this.background.observer.replaceRecipe(next)
       } else await this.closeBackground()
-      await this.observer?.stop()
-      this.observer = new PageObserver(this.runtime.page, next, this.notify, this.blocked)
-      await this.observer.init()
+      // Keep the live request interceptor and isolated DOM signal attached throughout the swap.
+      this.observer?.replaceRecipe(next)
       await this.refresh()
     })
   }
@@ -223,6 +218,7 @@ class Session {
         return result
       } catch (error) {
         if (!signal.aborted) await this.refresh()
+        interrupt.signal.throwIfAborted()
         throw error
       } finally { this.inspecting = undefined }
     }, parent)
@@ -251,6 +247,13 @@ class Session {
         throw error
       }
     }, signal)
+  }
+  samples() {
+    return this.inspect(async primary => {
+      const result = await primary.networkCaptureSample()
+      if (this.background) result.push(...await this.background.observer.networkCaptureSample())
+      return result
+    })
   }
   watch(config: WatcherConfig, callback: (event: WatcherEvent) => void) {
     const { intervalMs, collectorKey, period, wantFrame, preserveCurrentPage } = config
@@ -290,11 +293,12 @@ class Session {
     await this.transition.catch(() => {})
     await this.closeBackground().catch(() => {})
     this.attention = undefined
-    await this.observer?.stop().catch(() => {})
+    const observer = this.observer
+    this.observer = undefined
     await this.runtime?.close()
+    await observer?.stop(true)
     this.background = undefined
     this.runtime = undefined
-    this.observer = undefined
     this.auth = undefined
   }
   async close() {
@@ -396,7 +400,7 @@ export function createBrowserAgent(config: AgentOptions): BrowserAgentPlugin {
     async collectOnce(id, key, params = {}, signal) { return session(id).collect(key, params, signal) },
     async startWatcher(id, config, cb) { return session(id).watch(config, cb) },
     async accessibilitySnapshot(id) { return session(id).inspect(o => o.accessibilitySnapshot()) },
-    async networkCaptureSample(id) { return session(id).inspect(o => o.networkCaptureSample()) },
+    async networkCaptureSample(id) { return session(id).samples() },
     async dispose() {
       disposed = true
       recipes.clear()
