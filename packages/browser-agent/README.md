@@ -32,6 +32,12 @@ async function observe(options: AgentOptions, recipe: SignedSiteCollectorRecipe,
 - `executablePath` 可由受信任的宿主显式指定。未指定时探测本机 Chrome/Edge，找不到时可通过 `resolveBundledBrowser` 返回由宿主校验的固定版本 Chrome for Testing。禁止使用真实用户的默认 Profile。打包 Electron 时保留依赖的 `dist/extension` 资源。
 - MV3 扩展只向经过随机凭据和来源校验的本地通道发送页面变化信号。某些标准浏览器不允许自动加载本机扩展，`extensionConnected` 会显示实际状态。此时仍有 CDP 的隔离世界变化探测。需要完整双通道时选择支持扩展的 Chrome for Testing。
 
+## 最小化与重启恢复（0.1.3 起）
+
+同一 Profile 重启时会重新生成本次专用的扩展子目录，使用当前已授权的域名和本地通道。关闭浏览器时清理生成的扩展，保留该项目自己的浏览器数据。不要依赖固定的解压扩展 ID。
+
+后台标签和最小化窗口的页面变化信号不依赖下一帧绘制。核对登录期间发生的多次变化会合并复查。命中验证页后自动暂停，切到需要本人处理的标签。浏览器进程被系统完全挂起时，仍需等待进程恢复。
+
 ## 保留前台页面（0.1.1 起）
 
 使用 `browserAgentCapabilities.preserveCurrentPage` 确认 SDK 已支持此选项。主页面需要持续保留时，向其他采集任务显式传入 `collectOnce(sessionId, key, { preserveCurrentPage: true }, signal)`，持续任务在 `WatcherConfig` 中指定同名字段。带签名入口或时段 URL 的任务将使用同一 Profile 内的独立后台标签，沿用原来的单会话队列和域名、方法限制。后台标签按会话复用，创建失败时直接返回错误。没有固定目的地址的采集器仍读取受管主页面。未传该选项的调用保持原有行为。
@@ -63,6 +69,6 @@ async function observe(options: AgentOptions, recipe: SignedSiteCollectorRecipe,
 
 ## 验证与发包
 
-在仓库根目录执行 `pnpm typecheck && pnpm build && pnpm test`。另运行 `pnpm --filter @zhanying/browser-agent smoke:chrome` 使用本机真实浏览器和本地协议样本，临时 Profile 在退出时清除。可通过环境变量 `BROWSER_AGENT_EXECUTABLE` 指定 Chrome for Testing 的可执行文件。该验收不涉及真实平台登录、授权、字段口径或稳定性。
+在仓库根目录执行 `pnpm typecheck && pnpm build && pnpm test`。另运行 `pnpm --filter @zhanying/browser-agent smoke:chrome` 使用本机真实浏览器和本地协议样本，临时 Profile 在退出时清除。设定 `BROWSER_AGENT_REQUIRE_MV3=1` 会要求同一 Profile 三次冷启动都成功连接扩展。可通过环境变量 `BROWSER_AGENT_EXECUTABLE` 指定 Chrome for Testing 的可执行文件。该验收不涉及真实平台登录、授权、字段口径或稳定性。
 
 打包使用 `pnpm --dir packages/browser-agent pack --pack-destination ../../release-assets`。发布流水线使用 `browser-agent-v<version>` 标签和 `zhanying-browser-agent-<version>.tgz` 资产名。

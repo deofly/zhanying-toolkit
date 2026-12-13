@@ -100,17 +100,32 @@ function observeChanges(domains: string[]) {
   const scope = globalThis as typeof globalThis & {
     __zhanyingChanged?: (marker: string) => void
     __zhanyingObserver?: MutationObserver
+    __zhanyingSignals?: AbortController
   }
   scope.__zhanyingObserver?.disconnect()
+  scope.__zhanyingSignals?.abort()
+  const controller = scope.__zhanyingSignals = new AbortController()
+  let frame: number | undefined
   let queued = false
-  const observer = new MutationObserver(() => {
+  const send = () => {
+    queued = false
+    frame = undefined
+    if (scope.__zhanyingObserver === observer) scope.__zhanyingChanged?.('changed')
+  }
+  const changed = () => {
+    // Hidden documents may not paint again until a human activates the tab.
+    if (document.hidden && frame !== undefined) {
+      cancelAnimationFrame(frame)
+      frame = undefined
+      queued = false
+    }
     if (queued) return
     queued = true
-    requestAnimationFrame(() => {
-      queued = false
-      if (scope.__zhanyingObserver === observer) scope.__zhanyingChanged?.('changed')
-    })
-  })
+    if (document.hidden) queueMicrotask(send)
+    else frame = requestAnimationFrame(send)
+  }
+  const observer = new MutationObserver(changed)
+  document.addEventListener('visibilitychange', changed, { signal: controller.signal })
   scope.__zhanyingObserver = observer
   observer.observe(document, { childList: true, subtree: true, characterData: true, attributes: true,
     attributeFilter: ['class', 'style', 'hidden', 'aria-hidden', 'open', 'src'] })

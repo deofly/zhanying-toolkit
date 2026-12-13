@@ -199,3 +199,22 @@ test('native Chrome SDK keeps the main tab and interrupts both tabs on a verific
   assert.equal((await pages[0].call('Page.getFrameTree')).frameTree.frame.url,dashboard)
   t.diagnostic('Two independent targets, one browser profile, blocked POST on both, background challenge focused')
 })
+
+test('native Chrome restores the loopback extension when the same managed profile restarts', {timeout:60_000}, async t => {
+  const root = await mkdtemp(join(__dirname,'.real-'))
+  t.after(()=>rm(root,{recursive:true,force:true}))
+  const exe = await findBrowser({executablePath:process.env.BROWSER_AGENT_EXECUTABLE})
+  assert(exe)
+  const manager = new ProfileManager(root)
+  const connected = []
+  for(const domains of [['alpha.invalid'],['bravo.invalid','charlie.invalid'],['alpha.invalid']]){
+    const runtime = await manager.launch('restart','site',domains,exe,()=>{},new AbortController().signal)
+    try {
+      for(let i=0;i<50 && !runtime.extensionConnected();i++)await wait(100)
+      connected.push(runtime.extensionConnected())
+    } finally { await runtime.close() }
+  }
+  t.diagnostic('MV3 connected on three starts: '+connected.join(', '))
+  if(connected.some(Boolean) || process.env.BROWSER_AGENT_REQUIRE_MV3==='1')
+    assert.deepEqual(connected,[true,true,true])
+})

@@ -132,9 +132,14 @@ export class ProfileManager {
       await mkdir(dir, { mode: 0o700 })
       await this.save(dir, owner)
     }
-    const extension = join(dir, '.zhanying-observer')
-    if (extension.includes(',')) throw new AgentError('UNSAFE_PROFILE')
-    await rm(extension, { force: true, recursive: true })
+    // Chromium caches an unpacked extension service worker by its loading path.
+    // A new process must read its own ephemeral bridge and the current signed hosts.
+    // Rotate only the generated extension, retaining the exact project profile.
+    const observerRoot = join(dir, '.zhanying-observer')
+    if (observerRoot.includes(',')) throw new AgentError('UNSAFE_PROFILE')
+    await rm(observerRoot, { force: true, recursive: true })
+    await mkdir(observerRoot, { mode: 0o700 })
+    const extension = join(observerRoot, randomUUID())
     await rm(join(dir, 'DevToolsActivePort'), { force: true })
     const bridge = await startExtensionBridge(extension, domains, notify)
     const child = spawn(executablePath, [

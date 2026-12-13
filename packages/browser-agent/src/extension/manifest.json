@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Zhanying Read-only Observer",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Signals page changes on the signed recipe’s approved hosts.",
   "permissions": ["webRequest"],
   "host_permissions": [],

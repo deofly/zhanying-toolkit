@@ -1,6 +1,6 @@
 {
   "name": "@zhanying/browser-agent",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Isolated, signed, read-only Chrome observation SDK and MCP server",
   "license": "MIT",
   "repository": {

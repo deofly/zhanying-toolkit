@@ -22,6 +22,7 @@ export class PageObserver {
   private closing = false
   private navigating = false
   private probing = false
+  private probePending = false
   private trusted = false
   constructor(private readonly page: PageProtocol, private recipe: SiteCollectorRecipe,
     private readonly notify: () => void,
@@ -56,7 +57,11 @@ export class PageObserver {
   }
   /** A safety probe may interrupt a queued/settling observation, but never navigates or collects fields. */
   private async probe() {
-    if (!this.onBlocked || !this.trusted || this.probing || this.navigating || this.closing) return
+    if (!this.onBlocked || !this.trusted || this.navigating || this.closing) return
+    if (this.probing) {
+      this.probePending = true
+      return
+    }
     const generation = this.generation
     this.probing = true
     try {
@@ -69,7 +74,13 @@ export class PageObserver {
         this.trusted = false
         this.onBlocked(this, state)
       }
-    } finally { this.probing = false }
+    } finally {
+      this.probing = false
+      if (this.probePending) {
+        this.probePending = false
+        void this.probe()
+      }
+    }
   }
   async init() {
     await this.network.init()
